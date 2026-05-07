@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Point Cloud Viewer</title>
+    <style>
+      :root { color-scheme: dark; }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { height: 100%; background: #000; overflow: hidden; }
+      #app { position: fixed; inset: 0; }
+      canvas { display: block; }
+      #hud {
+        position: fixed; top: 16px; left: 20px; z-index: 10;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        color: #cfd2dc; font-size: 13px; line-height: 1.6;
+        text-shadow: 0 1px 2px rgba(0,0,0,.8); pointer-events: none;
+      }
+      #hud b { color: #fff; font-size: 15px; }
+      #hud .dim { color: #8b8f9c; }
+      #loading {
+        position: fixed; inset: 0; display: grid; place-items: center; z-index: 20;
+        font-family: ui-monospace, monospace; color: #cfd2dc; font-size: 14px;
+        background: #000; transition: opacity .6s ease;
+      }
+      #loading.hidden { opacity: 0; pointer-events: none; }
+      #panel {
+        position: fixed; top: 16px; right: 16px; z-index: 15; width: 230px;
+        font-family: ui-monospace, monospace; color: #cfd2dc; font-size: 12px;
+        background: rgba(18,19,24,.82); border: 1px solid rgba(255,255,255,.08);
+        border-radius: 8px; padding: 14px 14px 16px; backdrop-filter: blur(6px);
+      }
+      #panel h2 {
+        font-size: 11px; letter-spacing: .14em; text-transform: uppercase;
+        color: #8b8f9c; font-weight: 600; margin-bottom: 12px;
+      }
+      #panel .row { margin-bottom: 13px; }
+      #panel label { display: flex; justify-content: space-between; margin-bottom: 5px; }
+      #panel label .val { color: #fff; }
+      #panel input[type=range] { width: 100%; accent-color: #8a82ff; }
+      #panel .check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+      #panel .check input { accent-color: #8a82ff; width: 14px; height: 14px; }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="hud">
+      <b>Point Cloud Viewer</b><br />
+      <span class="dim">drag to look &middot; scroll to fly &middot; space+drag to strafe</span><br />
+      <span id="stats" class="dim">loading&hellip;</span>
+    </div>
+    <div id="loading">decoding splat&hellip;</div>
+    <div id="panel">
+      <h2>Render</h2>
+      <label class="check"><input type="checkbox" id="splat" /> Splat-like (soft)</label>
+      <div class="row" style="margin-top:13px">
+        <label>Density <span class="val" id="densityVal">60%</span></label>
+        <input type="range" id="density" min="2" max="100" value="60" />
+      </div>
+      <div class="row">
+        <label>Render distance <span class="val" id="distVal">100%</span></label>
+        <input type="range" id="dist" min="5" max="100" value="100" />
+      </div>
+      <div class="row">
+        <label>Point size <span class="val" id="sizeVal">1.5&times;</span></label>
+        <input type="range" id="size" min="1" max="40" value="15" />
+      </div>
+      <div class="row" style="margin-bottom:0">
+        <label>Fly speed <span class="val" id="speedVal">1.0&times;</span></label>
+        <input type="range" id="speed" min="1" max="60" value="10" />
+      </div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
