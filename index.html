@@ -24,22 +24,83 @@
         background: #000; transition: opacity .6s ease;
       }
       #loading.hidden { opacity: 0; pointer-events: none; }
+
+      /* slim, unobtrusive scrollbars everywhere */
+      * { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.16) transparent; }
+      ::-webkit-scrollbar { width: 7px; height: 7px; }
+      ::-webkit-scrollbar-track { background: transparent; }
+      ::-webkit-scrollbar-thumb { background: rgba(255,255,255,.14); border-radius: 4px; }
+      ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,.26); }
+
       #panel {
-        position: fixed; top: 16px; right: 16px; z-index: 15; width: 230px;
-        font-family: ui-monospace, monospace; color: #cfd2dc; font-size: 12px;
-        background: rgba(18,19,24,.82); border: 1px solid rgba(255,255,255,.08);
-        border-radius: 8px; padding: 14px 14px 16px; backdrop-filter: blur(6px);
+        position: fixed; top: 16px; right: 16px; z-index: 15; width: 290px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        color: #e6e7ea; font-size: 13px;
+        background: rgba(13,14,17,.9); border: 1px solid rgba(255,255,255,.07);
+        border-radius: 14px; backdrop-filter: blur(12px);
+        box-shadow: 0 12px 44px rgba(0,0,0,.55);
       }
-      #panel h2 {
-        font-size: 11px; letter-spacing: .14em; text-transform: uppercase;
-        color: #8b8f9c; font-weight: 600; margin-bottom: 12px;
+      #panel .head {
+        display: flex; align-items: center; gap: 11px; padding: 15px 18px;
+        border-bottom: 1px solid rgba(255,255,255,.06);
       }
-      #panel .row { margin-bottom: 13px; }
-      #panel label { display: flex; justify-content: space-between; margin-bottom: 5px; }
-      #panel label .val { color: #fff; }
-      #panel input[type=range] { width: 100%; accent-color: #8a82ff; }
-      #panel .check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
-      #panel .check input { accent-color: #8a82ff; width: 14px; height: 14px; }
+      #panel .dots {
+        width: 9px; height: 15px;
+        background-image: radial-gradient(circle, #6a6e78 1.1px, transparent 1.5px);
+        background-size: 5px 5px;
+      }
+      #panel .head .title {
+        font-size: 11px; letter-spacing: .2em; text-transform: uppercase;
+        color: #9a9ea8; font-weight: 600;
+      }
+      #panel .sub {
+        display: flex; align-items: center; justify-content: space-between;
+        padding: 16px 18px 2px;
+      }
+      #panel .sub .name { font-size: 19px; font-weight: 600; color: #fff; }
+      #panel .sub .tag {
+        font-size: 11px; color: #9a9ea8; padding: 3px 10px;
+        border: 1px solid rgba(255,255,255,.12); border-radius: 7px;
+      }
+      #panel .body { padding: 6px 18px 18px; }
+      #panel .row { margin-top: 17px; }
+      #panel .row.toggle-row {
+        display: flex; align-items: center; justify-content: space-between;
+      }
+      #panel .lab {
+        display: flex; align-items: center; justify-content: space-between;
+        margin-bottom: 9px;
+      }
+      #panel .lab .k, #panel .toggle-row .k { color: #c9ccd2; }
+      #panel .lab .val { color: #fff; font-variant-numeric: tabular-nums; }
+
+      /* slim slider */
+      #panel input[type=range] {
+        -webkit-appearance: none; appearance: none; width: 100%;
+        height: 4px; border-radius: 3px; background: rgba(255,255,255,.15);
+        outline: none; cursor: pointer;
+      }
+      #panel input[type=range]::-webkit-slider-thumb {
+        -webkit-appearance: none; width: 15px; height: 15px; border-radius: 5px;
+        background: #f3f4f6; box-shadow: 0 1px 5px rgba(0,0,0,.5);
+      }
+      #panel input[type=range]::-moz-range-thumb {
+        width: 15px; height: 15px; border: none; border-radius: 5px; background: #f3f4f6;
+      }
+
+      /* toggle switch */
+      .switch { position: relative; width: 44px; height: 25px; flex: 0 0 auto; }
+      .switch input { opacity: 0; width: 0; height: 0; }
+      .switch .track {
+        position: absolute; inset: 0; border-radius: 999px;
+        background: rgba(255,255,255,.16); transition: background .2s;
+      }
+      .switch .track:before {
+        content: ""; position: absolute; height: 19px; width: 19px; left: 3px; top: 3px;
+        background: #fff; border-radius: 50%; transition: transform .2s;
+      }
+      .switch input:checked + .track { background: #8a82ff; }
+      .switch input:checked + .track:before { transform: translateX(19px); }
     </style>
   </head>
   <body>
@@ -51,23 +112,37 @@
     </div>
     <div id="loading">decoding splat&hellip;</div>
     <div id="panel">
-      <h2>Render</h2>
-      <label class="check"><input type="checkbox" id="splat" /> Splat-like (soft)</label>
-      <div class="row" style="margin-top:13px">
-        <label>Density <span class="val" id="densityVal">60%</span></label>
-        <input type="range" id="density" min="2" max="100" value="60" />
+      <div class="head">
+        <span class="dots"></span>
+        <span class="title">Properties</span>
       </div>
-      <div class="row">
-        <label>Render distance <span class="val" id="distVal">100%</span></label>
-        <input type="range" id="dist" min="5" max="100" value="100" />
+      <div class="sub">
+        <span class="name">Point Cloud</span>
+        <span class="tag">View</span>
       </div>
-      <div class="row">
-        <label>Point size <span class="val" id="sizeVal">1.5&times;</span></label>
-        <input type="range" id="size" min="1" max="40" value="15" />
-      </div>
-      <div class="row" style="margin-bottom:0">
-        <label>Fly speed <span class="val" id="speedVal">1.0&times;</span></label>
-        <input type="range" id="speed" min="1" max="60" value="10" />
+      <div class="body">
+        <div class="row toggle-row">
+          <span class="k">Splat-like</span>
+          <label class="switch">
+            <input type="checkbox" id="splat" /><span class="track"></span>
+          </label>
+        </div>
+        <div class="row">
+          <div class="lab"><span class="k">Density</span><span class="val" id="densityVal">60%</span></div>
+          <input type="range" id="density" min="2" max="100" value="60" />
+        </div>
+        <div class="row">
+          <div class="lab"><span class="k">Render distance</span><span class="val" id="distVal">100%</span></div>
+          <input type="range" id="dist" min="5" max="100" value="100" />
+        </div>
+        <div class="row">
+          <div class="lab"><span class="k">Point size</span><span class="val" id="sizeVal">1.5&times;</span></div>
+          <input type="range" id="size" min="1" max="40" value="15" />
+        </div>
+        <div class="row">
+          <div class="lab"><span class="k">Fly speed</span><span class="val" id="speedVal">1.0&times;</span></div>
+          <input type="range" id="speed" min="1" max="60" value="10" />
+        </div>
       </div>
     </div>
     <script type="module" src="/src/main.js"></script>
