@@ -101,6 +101,15 @@
       }
       .switch input:checked + .track { background: #8a82ff; }
       .switch input:checked + .track:before { transform: translateX(19px); }
+
+      #panel .btn {
+        width: 100%; margin-top: 4px; padding: 10px; cursor: pointer;
+        font: inherit; font-size: 13px; color: #e6e7ea;
+        background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12);
+        border-radius: 9px; transition: background .15s, border-color .15s;
+      }
+      #panel .btn:hover { background: rgba(138,130,255,.18); border-color: rgba(138,130,255,.5); }
+      #panel .btn:active { background: rgba(138,130,255,.3); }
     </style>
   </head>
   <body>
@@ -121,6 +130,7 @@
         <span class="tag">View</span>
       </div>
       <div class="body">
+        <div class="row"><button class="btn" id="animate">Animate ignite</button></div>
         <div class="row toggle-row">
           <span class="k">Splat-like</span>
           <label class="switch">

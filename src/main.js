@@ -29,19 +29,31 @@ const material = new THREE.ShaderMaterial({
     uScale: { value: window.innerHeight / 2 }, // px attenuation factor
     uSplat: { value: 0 },    // 0 = hard dot, 1 = soft splat
     uOpacity: { value: 0.9 },
+    uIntro: { value: 1.0 },  // 0..1 ignite-in progress (1 = fully shown)
   },
   vertexShader: /* glsl */ `
     attribute vec3 aColor;
     attribute float aSize;
+    attribute float aRand;   // per-particle 0..1 for staggered ignite
     uniform float uSize;
     uniform float uScale;
     uniform float uSplat;
+    uniform float uIntro;
     varying vec3 vColor;
+    varying float vIgnite;   // local 0..1 appearance progress
     void main() {
       vColor = aColor;
+
+      // staggered per-particle progress: each lights up at its own time
+      float spread = 0.6;
+      float lt = clamp((uIntro - aRand * spread) / (1.0 - spread), 0.0, 1.0);
+      vIgnite = lt;
+      float appear = smoothstep(0.0, 1.0, lt);
+
       vec4 mv = modelViewMatrix * vec4(position, 1.0);
       float sizeFactor = mix(1.0, 0.4 + aSize * 3.0, uSplat);
-      gl_PointSize = clamp(uSize * sizeFactor * (uScale / -mv.z), 0.5, 42.0);
+      float ps = clamp(uSize * sizeFactor * (uScale / -mv.z), 0.5, 42.0);
+      gl_PointSize = ps * appear; // grows from 0 as it ignites
       gl_Position = projectionMatrix * mv;
     }
   `,
@@ -49,16 +61,23 @@ const material = new THREE.ShaderMaterial({
     uniform float uSplat;
     uniform float uOpacity;
     varying vec3 vColor;
+    varying float vIgnite;
     void main() {
       vec2 d = gl_PointCoord - vec2(0.5);
       float r2 = dot(d, d) * 4.0;          // 0 center .. 1 edge
+
+      // ignite: white-hot flash at birth, settling into the real color
+      float flash = 1.0 - smoothstep(0.0, 0.55, vIgnite);
+      vec3 c = vColor + vec3(flash) * 0.85;
+      float introA = clamp(vIgnite * 4.0, 0.0, 1.0);
+
       if (uSplat > 0.5) {
-        float a = exp(-r2 * 3.0) * uOpacity; // soft gaussian falloff
+        float a = exp(-r2 * 3.0) * uOpacity * introA; // soft gaussian falloff
         if (a < 0.02) discard;
-        gl_FragColor = vec4(vColor, a);
+        gl_FragColor = vec4(c, a);
       } else {
         if (r2 > 1.0) discard;              // round hard dot
-        gl_FragColor = vec4(vColor, 1.0);
+        gl_FragColor = vec4(c, introA);
       }
     }
   `,
@@ -130,6 +149,7 @@ async function load() {
 
   rebuild();
   loadingEl.classList.add("hidden");
+  playIntro(); // ignite on first load
 }
 
 // rebuild geometry from the full dataset using current UI filter settings
@@ -149,6 +169,7 @@ function rebuild() {
   const pos = new Float32Array(keep * 3);
   const col = new Float32Array(keep * 3);
   const sz = new Float32Array(keep);
+  const rand = new Float32Array(keep); // per-particle ignite stagger
   let k = 0;
   for (let i = 0; i < numPoints; i++) {
     if (!(rnd[i] < densityFrac && dist[i] <= maxDist && opacity[i] >= opacityCut)) continue;
@@ -159,12 +180,14 @@ function rebuild() {
     col[k * 3 + 1] = colors[i * 3 + 1];
     col[k * 3 + 2] = colors[i * 3 + 2];
     sz[k] = scales[i];
+    rand[k] = rnd[i];
     k++;
   }
 
   geom.setAttribute("position", new THREE.BufferAttribute(pos, 3));
   geom.setAttribute("aColor", new THREE.BufferAttribute(col, 3));
   geom.setAttribute("aSize", new THREE.BufferAttribute(sz, 1));
+  geom.setAttribute("aRand", new THREE.BufferAttribute(rand, 1));
   geom.computeBoundingSphere();
   statsEl.textContent = `${keep.toLocaleString()} / ${numPoints.toLocaleString()} points`;
 }
@@ -207,6 +230,14 @@ ui.dist.addEventListener("input", () => {
 });
 ui.size.addEventListener("input", syncSize);
 ui.speed.addEventListener("input", syncSpeed);
+document.getElementById("animate").addEventListener("click", playIntro);
+
+// --- ignite intro animation ---
+const INTRO_MS = 2600;
+let introStart = -1;
+function playIntro() {
+  introStart = performance.now();
+}
 
 load().catch((err) => {
   console.error(err);
@@ -221,7 +252,15 @@ addEventListener("resize", () => {
   material.uniforms.uScale.value = window.innerHeight / 2;
 });
 
+// easeOutCubic for a snappy-then-settling ignite
+const easeOut = (t) => 1 - Math.pow(1 - t, 3);
+
 renderer.setAnimationLoop(() => {
+  if (introStart >= 0) {
+    const t = (performance.now() - introStart) / INTRO_MS;
+    if (t >= 1) { material.uniforms.uIntro.value = 1; introStart = -1; }
+    else material.uniforms.uIntro.value = easeOut(Math.max(0, t));
+  }
   controls?.update();
   renderer.render(scene, camera);
 });
