@@ -1,9 +1,17 @@
 import * as THREE from "three";
+import { PLYLoader } from "three/addons/loaders/PLYLoader.js";
 import { decodeSpz } from "./spz.js";
 import { FlyControls } from "./controls.js";
 
-const SPLAT_URL = "/test_500k.spz"; // rich source; controls trim it down
-const FLIP_Y = true;                // vertical flip to taste
+// Selectable point-cloud sources.
+//  type     'spz' (World Labs splat) | 'ply' (geometry scan)
+//  framing  'scene' (view from inside a 360 world) | 'object' (orbit a model)
+//  flipY    flip vertically to sit upright
+const SOURCES = {
+  marble: { url: "/test_500k.spz", type: "spz", framing: "scene", flipY: true, label: "Marble world" },
+  lucy:   { url: "/lucy.ply",      type: "ply", framing: "object", flipY: false, label: "Lucy statue" },
+};
+let currentSource = "lucy";
 
 const app = document.getElementById("app");
 const statsEl = document.getElementById("stats");
@@ -87,7 +95,6 @@ const material = new THREE.ShaderMaterial({
 
 const geom = new THREE.BufferGeometry();
 const points = new THREE.Points(geom, material);
-if (FLIP_Y) points.scale.y = -1;
 scene.add(points);
 
 let controls;
@@ -95,12 +102,31 @@ let controls;
 // --- decoded full dataset (kept in memory; rebuild() filters from it) ---
 let full = null; // { positions, colors, scales, opacity, dist, rnd, radius }
 
-async function load() {
-  const res = await fetch(SPLAT_URL);
-  const buf = await res.arrayBuffer();
-  const { numPoints, positions, colors, opacity, scales } = await decodeSpz(buf);
+// Decode a source into flat arrays: positions, colors (or null), opacity, scales.
+async function decodeSource(src) {
+  const buf = await (await fetch(src.url)).arrayBuffer();
+  if (src.type === "spz") {
+    const { numPoints, positions, colors, opacity, scales } = await decodeSpz(buf);
+    return { numPoints, positions, colors, opacity, scales };
+  }
+  // PLY: geometry scan, positions only (we colorize by height below)
+  const g = new PLYLoader().parse(buf);
+  const positions = g.attributes.position.array; // Float32Array
+  const numPoints = positions.length / 3;
+  const colors = g.attributes.color ? g.attributes.color.array : null;
+  return { numPoints, positions, colors, opacity: null, scales: null };
+}
 
-  // center on bounding-box midpoint so the scene center sits at the origin
+async function load(key) {
+  currentSource = key;
+  const src = SOURCES[key];
+  loadingEl.textContent = "loading " + src.label + "…";
+  loadingEl.classList.remove("hidden");
+
+  let { numPoints, positions, colors, opacity, scales } = await decodeSource(src);
+  positions = new Float32Array(positions); // own a mutable copy (we recenter in place)
+
+  // center on bounding-box midpoint so the model center sits at the origin
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < numPoints; i++) {
     for (let c = 0; c < 3; c++) {
@@ -113,12 +139,11 @@ async function load() {
   let radius = 0;
   const dist = new Float32Array(numPoints);
   const rnd = new Float32Array(numPoints);
-  // deterministic per-point pseudo-random for stable density subsampling
   let seed = 123456789;
   for (let i = 0; i < numPoints; i++) {
-    let dx = positions[i * 3] -= center[0];
-    let dy = positions[i * 3 + 1] -= center[1];
-    let dz = positions[i * 3 + 2] -= center[2];
+    const dx = positions[i * 3] -= center[0];
+    const dy = positions[i * 3 + 1] -= center[1];
+    const dz = positions[i * 3 + 2] -= center[2];
     const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
     dist[i] = d;
     if (d > radius) radius = d;
@@ -126,22 +151,31 @@ async function load() {
     rnd[i] = seed / 0x7fffffff;
   }
 
-  // initial look direction: face the content (non-sky) side
-  let sx = 0, sz = 0, n = 0;
-  for (let i = 0; i < numPoints; i++) {
-    const lum = 0.299 * colors[i * 3] + 0.587 * colors[i * 3 + 1] + 0.114 * colors[i * 3 + 2];
-    if (lum < 0.6) { sx += positions[i * 3]; sz += positions[i * 3 + 2]; n++; }
-  }
-  let dx = sx / n, dz = sz / n;
-  const len = Math.hypot(dx, dz) || 1;
-  dx /= len; dz /= len;
+  // fill in anything the source didn't provide
+  if (!opacity) { opacity = new Float32Array(numPoints).fill(1); }
+  if (!scales) { scales = new Float32Array(numPoints).fill(0.5); }
+  if (!colors) { colors = colorizeByHeight(positions, numPoints, hi[1] - lo[1]); }
 
   full = { positions, colors, scales, opacity, dist, rnd, radius, numPoints };
 
-  // camera at scene center, looking outward toward the content
-  camera.position.set(0, 0, 0);
-  camera.lookAt(dx, 0, dz);
+  if (points) points.scale.y = src.flipY ? -1 : 1;
   material.uniforms.uSize.value = radius * 0.004;
+
+  if (src.framing === "scene") {
+    // 360 world: stand at the center, look toward the content (non-sky) side
+    let sx = 0, sz = 0, n = 0;
+    for (let i = 0; i < numPoints; i++) {
+      const lum = 0.299 * colors[i * 3] + 0.587 * colors[i * 3 + 1] + 0.114 * colors[i * 3 + 2];
+      if (lum < 0.6) { sx += positions[i * 3]; sz += positions[i * 3 + 2]; n++; }
+    }
+    const l = Math.hypot(sx, sz) || 1;
+    camera.position.set(0, 0, 0);
+    camera.lookAt(sx / l, 0, sz / l);
+  } else {
+    // compact model: orbit it from outside
+    camera.position.set(radius * 1.5, radius * 0.25, radius * 1.9);
+    camera.lookAt(0, 0, 0);
+  }
 
   controls = new FlyControls(camera, renderer.domElement, { radius });
   controls.syncFromCamera();
@@ -149,7 +183,28 @@ async function load() {
 
   rebuild();
   loadingEl.classList.add("hidden");
-  playIntro(); // ignite on first load
+  playIntro(); // ignite on load
+}
+
+// Geometry-only clouds get a pleasant vertical gradient so they read well.
+function colorizeByHeight(positions, numPoints, height) {
+  const colors = new Float32Array(numPoints * 3);
+  const stops = [
+    [0.10, 0.18, 0.45], // low  - deep blue
+    [0.55, 0.20, 0.62], // mid  - magenta
+    [0.98, 0.78, 0.30], // high - warm gold
+  ];
+  const half = height / 2 || 1;
+  for (let i = 0; i < numPoints; i++) {
+    const t = Math.min(1, Math.max(0, (positions[i * 3 + 1] + half) / (2 * half)));
+    const seg = t < 0.5 ? 0 : 1;
+    const lt = t < 0.5 ? t / 0.5 : (t - 0.5) / 0.5;
+    const a = stops[seg], b = stops[seg + 1];
+    colors[i * 3] = a[0] + (b[0] - a[0]) * lt;
+    colors[i * 3 + 1] = a[1] + (b[1] - a[1]) * lt;
+    colors[i * 3 + 2] = a[2] + (b[2] - a[2]) * lt;
+  }
+  return colors;
 }
 
 // rebuild geometry from the full dataset using current UI filter settings
@@ -194,6 +249,7 @@ function rebuild() {
 
 // --- UI wiring ---
 const ui = {
+  source: document.getElementById("source"),
   splat: document.getElementById("splat"),
   density: document.getElementById("density"),
   dist: document.getElementById("dist"),
@@ -239,10 +295,17 @@ function playIntro() {
   introStart = performance.now();
 }
 
-load().catch((err) => {
-  console.error(err);
-  loadingEl.textContent = "error: " + err.message;
+ui.source.addEventListener("change", () => {
+  load(ui.source.value).catch(onLoadError);
 });
+
+function onLoadError(err) {
+  console.error(err);
+  loadingEl.classList.remove("hidden");
+  loadingEl.textContent = "error: " + err.message;
+}
+
+load(currentSource).catch(onLoadError);
 
 // --- resize + render loop ---
 addEventListener("resize", () => {

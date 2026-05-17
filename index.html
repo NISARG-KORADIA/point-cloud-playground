@@ -110,6 +110,19 @@
       }
       #panel .btn:hover { background: rgba(138,130,255,.18); border-color: rgba(138,130,255,.5); }
       #panel .btn:active { background: rgba(138,130,255,.3); }
+
+      #panel select {
+        width: 100%; padding: 9px 11px; font: inherit; font-size: 13px; cursor: pointer;
+        color: #e6e7ea; background: rgba(255,255,255,.06);
+        border: 1px solid rgba(255,255,255,.12); border-radius: 9px;
+        -webkit-appearance: none; appearance: none;
+        background-image: linear-gradient(45deg, transparent 50%, #9a9ea8 50%),
+                          linear-gradient(135deg, #9a9ea8 50%, transparent 50%);
+        background-position: right 15px center, right 10px center;
+        background-size: 5px 5px, 5px 5px; background-repeat: no-repeat;
+      }
+      #panel select:hover { border-color: rgba(138,130,255,.5); }
+      #panel option { background: #16171b; color: #e6e7ea; }
     </style>
   </head>
   <body>
@@ -130,6 +143,13 @@
         <span class="tag">View</span>
       </div>
       <div class="body">
+        <div class="row" style="margin-top:4px">
+          <div class="lab"><span class="k">Source</span></div>
+          <select id="source">
+            <option value="lucy">Lucy statue</option>
+            <option value="marble">Marble world</option>
+          </select>
+        </div>
         <div class="row"><button class="btn" id="animate">Animate ignite</button></div>
         <div class="row toggle-row">
           <span class="k">Splat-like</span>

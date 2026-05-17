@@ -3,6 +3,7 @@
 
 # Treat splat/image assets as binary (no EOL or diff munging)
 *.spz binary
+*.ply binary
 *.png binary
 *.webp binary
 *.jpg binary
