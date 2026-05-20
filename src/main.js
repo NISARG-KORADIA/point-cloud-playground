@@ -1,5 +1,8 @@
 import * as THREE from "three";
 import { PLYLoader } from "three/addons/loaders/PLYLoader.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { decodeSpz } from "./spz.js";
 import { FlyControls } from "./controls.js";
 
@@ -30,6 +33,18 @@ const camera = new THREE.PerspectiveCamera(
   68, window.innerWidth / window.innerHeight, 0.001, 5000
 );
 
+// --- bloom post-processing (the glow on the streaks) ---
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(
+  new THREE.Vector2(window.innerWidth, window.innerHeight),
+  0.6,  // strength
+  0.6,  // radius
+  0.28  // threshold
+);
+composer.addPass(bloom);
+composer.setSize(window.innerWidth, window.innerHeight);
+
 // --- point/splat shader: one material, toggled by uSplat ---
 const material = new THREE.ShaderMaterial({
   uniforms: {
@@ -38,17 +53,22 @@ const material = new THREE.ShaderMaterial({
     uSplat: { value: 0 },    // 0 = hard dot, 1 = soft splat
     uOpacity: { value: 0.9 },
     uIntro: { value: 1.0 },  // 0..1 ignite-in progress (1 = fully shown)
+    uStretch: { value: 26.0 }, // velocity -> screen streak length
   },
   vertexShader: /* glsl */ `
     attribute vec3 aColor;
     attribute float aSize;
     attribute float aRand;   // per-particle 0..1 for staggered ignite
+    attribute vec3 aOffset;  // stream-in start displacement
     uniform float uSize;
     uniform float uScale;
     uniform float uSplat;
     uniform float uIntro;
+    uniform float uStretch;
     varying vec3 vColor;
     varying float vIgnite;   // local 0..1 appearance progress
+    varying vec2 vDir;       // screen-space streak direction
+    varying float vStretch;  // 0..1 streak amount this frame
     void main() {
       vColor = aColor;
 
@@ -58,11 +78,26 @@ const material = new THREE.ShaderMaterial({
       vIgnite = lt;
       float appear = smoothstep(0.0, 1.0, lt);
 
-      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      // position streams in from its offset toward the final position
+      vec3 wpos = position + aOffset * (1.0 - appear);
+      vec4 mv = modelViewMatrix * vec4(wpos, 1.0);
+      vec4 clip = projectionMatrix * mv;
+
+      // velocity peaks mid-transition (bump), zero at start/end
+      float bump = appear * (1.0 - appear) * 4.0;
+      vec3 wvel = -aOffset * bump;
+      vec4 clip2 = projectionMatrix * modelViewMatrix * vec4(wpos + wvel, 1.0);
+      vec2 sv = clip2.xy / clip2.w - clip.xy / clip.w;
+      float slen = length(sv);
+      vDir = slen > 1e-5 ? sv / slen : vec2(0.0, 1.0);
+      vStretch = clamp(slen * uStretch, 0.0, 0.92);
+
       float sizeFactor = mix(1.0, 0.4 + aSize * 3.0, uSplat);
-      float ps = clamp(uSize * sizeFactor * (uScale / -mv.z), 0.5, 42.0);
-      gl_PointSize = ps * appear; // grows from 0 as it ignites
-      gl_Position = projectionMatrix * mv;
+      // streaking particles keep size even before fully appeared, so streaks read
+      float sizeAppear = max(appear, vStretch * 0.35);
+      float ps = clamp(uSize * sizeFactor * (uScale / -mv.z), 0.5, 50.0) * sizeAppear;
+      gl_PointSize = ps * (1.0 + vStretch * 7.0); // grow to contain the streak
+      gl_Position = clip;
     }
   `,
   fragmentShader: /* glsl */ `
@@ -70,13 +105,21 @@ const material = new THREE.ShaderMaterial({
     uniform float uOpacity;
     varying vec3 vColor;
     varying float vIgnite;
+    varying vec2 vDir;
+    varying float vStretch;
     void main() {
-      vec2 d = gl_PointCoord - vec2(0.5);
-      float r2 = dot(d, d) * 4.0;          // 0 center .. 1 edge
+      vec2 p = gl_PointCoord - vec2(0.5);
+      // elongate the sprite along the velocity direction into a streak
+      vec2 prp = vec2(-vDir.y, vDir.x);
+      float along = dot(p, vDir);
+      float perp = dot(p, prp);
+      float w = mix(1.0, 13.0, vStretch);      // perpendicular tightening (thin streaks)
+      float rr = along * along + (perp * w) * (perp * w);
+      float r2 = rr * 4.0;
 
-      // ignite: white-hot flash at birth, settling into the real color
+      // ignite: white-hot flash at birth + glow while streaking fast
       float flash = 1.0 - smoothstep(0.0, 0.55, vIgnite);
-      vec3 c = vColor + vec3(flash) * 0.85;
+      vec3 c = vColor + vec3(0.9) * (flash * 0.35 + vStretch * 1.0);
       float introA = clamp(vIgnite * 4.0, 0.0, 1.0);
 
       if (uSplat > 0.5) {
@@ -102,19 +145,22 @@ let controls;
 // --- decoded full dataset (kept in memory; rebuild() filters from it) ---
 let full = null; // { positions, colors, scales, opacity, dist, rnd, radius }
 
-// Decode a source into flat arrays: positions, colors (or null), opacity, scales.
-async function decodeSource(src) {
-  const buf = await (await fetch(src.url)).arrayBuffer();
-  if (src.type === "spz") {
+// Decode a raw buffer (by type) into flat arrays: positions, colors|null, opacity|null, scales|null.
+async function decodeBuffer(buf, type) {
+  if (type === "spz") {
     const { numPoints, positions, colors, opacity, scales } = await decodeSpz(buf);
     return { numPoints, positions, colors, opacity, scales };
   }
-  // PLY: geometry scan, positions only (we colorize by height below)
+  // PLY: geometry scan, positions (+ color if present); else colorized by height
   const g = new PLYLoader().parse(buf);
-  const positions = g.attributes.position.array; // Float32Array
-  const numPoints = positions.length / 3;
-  const colors = g.attributes.color ? g.attributes.color.array : null;
-  return { numPoints, positions, colors, opacity: null, scales: null };
+  const positions = g.attributes.position.array;
+  return {
+    numPoints: positions.length / 3,
+    positions,
+    colors: g.attributes.color ? g.attributes.color.array : null,
+    opacity: null,
+    scales: null,
+  };
 }
 
 async function load(key) {
@@ -122,9 +168,36 @@ async function load(key) {
   const src = SOURCES[key];
   loadingEl.textContent = "loading " + src.label + "…";
   loadingEl.classList.remove("hidden");
+  const buf = await (await fetch(src.url)).arrayBuffer();
+  const decoded = await decodeBuffer(buf, src.type);
+  buildFromDecoded(decoded, src);
+}
 
-  let { numPoints, positions, colors, opacity, scales } = await decodeSource(src);
-  positions = new Float32Array(positions); // own a mutable copy (we recenter in place)
+// Open a user-supplied local file (.ply or .spz).
+async function loadFile(file) {
+  const ext = file.name.split(".").pop().toLowerCase();
+  if (ext !== "ply" && ext !== "spz") {
+    onLoadError(new Error("Unsupported file: ." + ext + " (use .ply or .spz)"));
+    return;
+  }
+  loadingEl.textContent = "loading " + file.name + "…";
+  loadingEl.classList.remove("hidden");
+  try {
+    const decoded = await decodeBuffer(await file.arrayBuffer(), ext);
+    buildFromDecoded(decoded, {
+      type: ext,
+      framing: ext === "spz" ? "scene" : "object",
+      flipY: ext === "spz",
+      label: file.name,
+    });
+    addLocalOption(file.name);
+  } catch (err) {
+    onLoadError(err);
+  }
+}
+
+function buildFromDecoded({ numPoints, positions: rawPos, colors, opacity, scales }, src) {
+  let positions = new Float32Array(rawPos); // own a mutable copy (we recenter in place)
 
   // center on bounding-box midpoint so the model center sits at the origin
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
@@ -225,6 +298,8 @@ function rebuild() {
   const col = new Float32Array(keep * 3);
   const sz = new Float32Array(keep);
   const rand = new Float32Array(keep); // per-particle ignite stagger
+  const off = new Float32Array(keep * 3); // stream-in start displacement
+  const hash = (x) => { const s = Math.sin(x) * 43758.5453; return s - Math.floor(s); };
   let k = 0;
   for (let i = 0; i < numPoints; i++) {
     if (!(rnd[i] < densityFrac && dist[i] <= maxDist && opacity[i] >= opacityCut)) continue;
@@ -236,6 +311,10 @@ function rebuild() {
     col[k * 3 + 2] = colors[i * 3 + 2];
     sz[k] = scales[i];
     rand[k] = rnd[i];
+    // particles stream down from above with some lateral spread -> vertical streaks
+    off[k * 3] = (hash(i * 1.1) - 0.5) * radius * 0.7;
+    off[k * 3 + 1] = radius * (0.7 + hash(i * 2.3) * 1.6);
+    off[k * 3 + 2] = (hash(i * 3.7) - 0.5) * radius * 0.7;
     k++;
   }
 
@@ -243,6 +322,7 @@ function rebuild() {
   geom.setAttribute("aColor", new THREE.BufferAttribute(col, 3));
   geom.setAttribute("aSize", new THREE.BufferAttribute(sz, 1));
   geom.setAttribute("aRand", new THREE.BufferAttribute(rand, 1));
+  geom.setAttribute("aOffset", new THREE.BufferAttribute(off, 3));
   geom.computeBoundingSphere();
   statsEl.textContent = `${keep.toLocaleString()} / ${numPoints.toLocaleString()} points`;
 }
@@ -250,12 +330,27 @@ function rebuild() {
 // --- UI wiring ---
 const ui = {
   source: document.getElementById("source"),
+  open: document.getElementById("open"),
+  fileInput: document.getElementById("fileInput"),
   splat: document.getElementById("splat"),
   density: document.getElementById("density"),
   dist: document.getElementById("dist"),
   size: document.getElementById("size"),
   speed: document.getElementById("speed"),
 };
+
+// Add/select a "Local file" option in the Source dropdown.
+function addLocalOption(name) {
+  let opt = ui.source.querySelector('option[value="local"]');
+  if (!opt) {
+    opt = document.createElement("option");
+    opt.value = "local";
+    ui.source.appendChild(opt);
+  }
+  opt.textContent = name.length > 22 ? name.slice(0, 20) + "…" : name;
+  ui.source.value = "local";
+  currentSource = "local";
+}
 
 function applySplatMode() {
   const on = ui.splat.checked;
@@ -288,15 +383,43 @@ ui.size.addEventListener("input", syncSize);
 ui.speed.addEventListener("input", syncSpeed);
 document.getElementById("animate").addEventListener("click", playIntro);
 
-// --- ignite intro animation ---
-const INTRO_MS = 2600;
+// --- ignite/streak intro animation ---
+const INTRO_MS = 3400;
 let introStart = -1;
+function setStreakBlend(on) {
+  if (on) {
+    material.blending = THREE.AdditiveBlending;
+    material.transparent = true;
+    material.depthWrite = false;
+    material.needsUpdate = true;
+  } else {
+    material.blending = THREE.NormalBlending;
+    applySplatMode(); // restore transparent/depthWrite for current mode
+  }
+}
 function playIntro() {
   introStart = performance.now();
+  setStreakBlend(true);
 }
 
 ui.source.addEventListener("change", () => {
-  load(ui.source.value).catch(onLoadError);
+  const v = ui.source.value;
+  if (v === "local") ui.fileInput.click(); // re-open picker
+  else load(v).catch(onLoadError);
+});
+
+// open-file button + native picker + drag-and-drop
+ui.open.addEventListener("click", () => ui.fileInput.click());
+ui.fileInput.addEventListener("change", (e) => {
+  const f = e.target.files[0];
+  if (f) loadFile(f);
+  ui.fileInput.value = ""; // allow re-selecting the same file
+});
+addEventListener("dragover", (e) => e.preventDefault());
+addEventListener("drop", (e) => {
+  e.preventDefault();
+  const f = e.dataTransfer?.files?.[0];
+  if (f) loadFile(f);
 });
 
 function onLoadError(err) {
@@ -312,6 +435,8 @@ addEventListener("resize", () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  composer.setSize(window.innerWidth, window.innerHeight);
+  bloom.setSize(window.innerWidth, window.innerHeight);
   material.uniforms.uScale.value = window.innerHeight / 2;
 });
 
@@ -321,9 +446,14 @@ const easeOut = (t) => 1 - Math.pow(1 - t, 3);
 renderer.setAnimationLoop(() => {
   if (introStart >= 0) {
     const t = (performance.now() - introStart) / INTRO_MS;
-    if (t >= 1) { material.uniforms.uIntro.value = 1; introStart = -1; }
-    else material.uniforms.uIntro.value = easeOut(Math.max(0, t));
+    if (t >= 1) {
+      material.uniforms.uIntro.value = 1;
+      introStart = -1;
+      setStreakBlend(false); // back to normal blending once settled
+    } else {
+      material.uniforms.uIntro.value = easeOut(Math.max(0, t));
+    }
   }
   controls?.update();
-  renderer.render(scene, camera);
+  composer.render();
 });
