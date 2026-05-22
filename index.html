@@ -11,7 +11,7 @@
       #app { position: fixed; inset: 0; }
       canvas { display: block; }
       #hud {
-        position: fixed; top: 16px; left: 20px; z-index: 10;
+        position: fixed; bottom: 16px; left: 20px; z-index: 10;
         font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
         color: #cfd2dc; font-size: 13px; line-height: 1.6;
         text-shadow: 0 1px 2px rgba(0,0,0,.8); pointer-events: none;
@@ -32,59 +32,55 @@
       ::-webkit-scrollbar-thumb { background: rgba(255,255,255,.14); border-radius: 4px; }
       ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,.26); }
 
-      #panel {
-        position: fixed; top: 16px; right: 16px; z-index: 15; width: 290px;
+      /* docks: stacks of panels pinned to a corner */
+      .dock { position: fixed; top: 16px; z-index: 15; display: flex; flex-direction: column;
+        gap: 12px; max-height: calc(100vh - 32px); overflow-y: auto; }
+      .dock-left { left: 16px; width: 244px; }
+      .dock-right { right: 16px; width: 290px; }
+
+      .panel {
         font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        color: #e6e7ea; font-size: 13px;
+        color: #e6e7ea; font-size: 13px; flex: 0 0 auto;
         background: rgba(13,14,17,.9); border: 1px solid rgba(255,255,255,.07);
         border-radius: 14px; backdrop-filter: blur(12px);
         box-shadow: 0 12px 44px rgba(0,0,0,.55);
       }
-      #panel .head {
-        display: flex; align-items: center; gap: 11px; padding: 15px 18px;
+      .panel .head {
+        display: flex; align-items: center; gap: 11px; padding: 14px 18px;
         border-bottom: 1px solid rgba(255,255,255,.06);
       }
-      #panel .dots {
+      .panel .dots {
         width: 9px; height: 15px;
         background-image: radial-gradient(circle, #6a6e78 1.1px, transparent 1.5px);
         background-size: 5px 5px;
       }
-      #panel .head .title {
+      .panel .head .title {
         font-size: 11px; letter-spacing: .2em; text-transform: uppercase;
         color: #9a9ea8; font-weight: 600;
       }
-      #panel .sub {
-        display: flex; align-items: center; justify-content: space-between;
-        padding: 16px 18px 2px;
-      }
-      #panel .sub .name { font-size: 19px; font-weight: 600; color: #fff; }
-      #panel .sub .tag {
-        font-size: 11px; color: #9a9ea8; padding: 3px 10px;
-        border: 1px solid rgba(255,255,255,.12); border-radius: 7px;
-      }
-      #panel .body { padding: 6px 18px 18px; }
-      #panel .row { margin-top: 17px; }
-      #panel .row.toggle-row {
+      .panel .body { padding: 4px 18px 16px; }
+      .panel .row { margin-top: 15px; }
+      .panel .row.toggle-row {
         display: flex; align-items: center; justify-content: space-between;
       }
-      #panel .lab {
+      .panel .lab {
         display: flex; align-items: center; justify-content: space-between;
         margin-bottom: 9px;
       }
-      #panel .lab .k, #panel .toggle-row .k { color: #c9ccd2; }
-      #panel .lab .val { color: #fff; font-variant-numeric: tabular-nums; }
+      .panel .lab .k, .panel .toggle-row .k { color: #c9ccd2; }
+      .panel .lab .val { color: #fff; font-variant-numeric: tabular-nums; }
 
       /* slim slider */
-      #panel input[type=range] {
+      .panel input[type=range] {
         -webkit-appearance: none; appearance: none; width: 100%;
         height: 4px; border-radius: 3px; background: rgba(255,255,255,.15);
         outline: none; cursor: pointer;
       }
-      #panel input[type=range]::-webkit-slider-thumb {
+      .panel input[type=range]::-webkit-slider-thumb {
         -webkit-appearance: none; width: 15px; height: 15px; border-radius: 5px;
         background: #f3f4f6; box-shadow: 0 1px 5px rgba(0,0,0,.5);
       }
-      #panel input[type=range]::-moz-range-thumb {
+      .panel input[type=range]::-moz-range-thumb {
         width: 15px; height: 15px; border: none; border-radius: 5px; background: #f3f4f6;
       }
 
@@ -102,16 +98,16 @@
       .switch input:checked + .track { background: #8a82ff; }
       .switch input:checked + .track:before { transform: translateX(19px); }
 
-      #panel .btn {
-        width: 100%; margin-top: 4px; padding: 10px; cursor: pointer;
+      .panel .btn {
+        width: 100%; padding: 10px; cursor: pointer;
         font: inherit; font-size: 13px; color: #e6e7ea;
         background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12);
         border-radius: 9px; transition: background .15s, border-color .15s;
       }
-      #panel .btn:hover { background: rgba(138,130,255,.18); border-color: rgba(138,130,255,.5); }
-      #panel .btn:active { background: rgba(138,130,255,.3); }
+      .panel .btn:hover { background: rgba(138,130,255,.18); border-color: rgba(138,130,255,.5); }
+      .panel .btn:active { background: rgba(138,130,255,.3); }
 
-      #panel select {
+      .panel select {
         width: 100%; padding: 9px 11px; font: inherit; font-size: 13px; cursor: pointer;
         color: #e6e7ea; background: rgba(255,255,255,.06);
         border: 1px solid rgba(255,255,255,.12); border-radius: 9px;
@@ -121,8 +117,8 @@
         background-position: right 15px center, right 10px center;
         background-size: 5px 5px, 5px 5px; background-repeat: no-repeat;
       }
-      #panel select:hover { border-color: rgba(138,130,255,.5); }
-      #panel option { background: #16171b; color: #e6e7ea; }
+      .panel select:hover { border-color: rgba(138,130,255,.5); }
+      .panel option { background: #16171b; color: #e6e7ea; }
     </style>
   </head>
   <body>
@@ -133,52 +129,81 @@
       <span id="stats" class="dim">loading&hellip;</span>
     </div>
     <div id="loading">decoding splat&hellip;</div>
-    <div id="panel">
-      <div class="head">
-        <span class="dots"></span>
-        <span class="title">Properties</span>
-      </div>
-      <div class="sub">
-        <span class="name">Point Cloud</span>
-        <span class="tag">View</span>
-      </div>
-      <div class="body">
-        <div class="row" style="margin-top:4px">
-          <div class="lab"><span class="k">Source</span></div>
-          <select id="source">
-            <option value="lucy">Lucy statue</option>
-            <option value="marble">Marble world</option>
-          </select>
-        </div>
-        <div class="row" style="margin-top:9px">
-          <button class="btn" id="open">Open file… (.ply / .spz)</button>
-          <input type="file" id="fileInput" accept=".ply,.spz" style="display:none" />
-        </div>
-        <div class="row"><button class="btn" id="animate">Animate ignite</button></div>
-        <div class="row toggle-row">
-          <span class="k">Splat-like</span>
-          <label class="switch">
-            <input type="checkbox" id="splat" /><span class="track"></span>
-          </label>
-        </div>
-        <div class="row">
-          <div class="lab"><span class="k">Density</span><span class="val" id="densityVal">60%</span></div>
-          <input type="range" id="density" min="2" max="100" value="60" />
-        </div>
-        <div class="row">
-          <div class="lab"><span class="k">Render distance</span><span class="val" id="distVal">100%</span></div>
-          <input type="range" id="dist" min="5" max="100" value="100" />
-        </div>
-        <div class="row">
-          <div class="lab"><span class="k">Point size</span><span class="val" id="sizeVal">1.5&times;</span></div>
-          <input type="range" id="size" min="1" max="40" value="15" />
-        </div>
-        <div class="row">
-          <div class="lab"><span class="k">Fly speed</span><span class="val" id="speedVal">1.0&times;</span></div>
-          <input type="range" id="speed" min="1" max="60" value="10" />
+
+    <!-- top-left: files -->
+    <div class="dock dock-left">
+      <div class="panel">
+        <div class="head"><span class="dots"></span><span class="title">Files</span></div>
+        <div class="body">
+          <div class="row" style="margin-top:8px">
+            <div class="lab"><span class="k">Source</span></div>
+            <select id="source">
+              <option value="lucy">Lucy statue</option>
+              <option value="marble">Marble world</option>
+            </select>
+          </div>
+          <div class="row">
+            <button class="btn" id="open">Open file… (.ply / .spz)</button>
+            <input type="file" id="fileInput" accept=".ply,.spz" style="display:none" />
+          </div>
         </div>
       </div>
     </div>
+
+    <!-- top-right: animation, then properties -->
+    <div class="dock dock-right">
+      <div class="panel">
+        <div class="head"><span class="dots"></span><span class="title">Animation</span></div>
+        <div class="body">
+          <div class="row" style="margin-top:8px"><button class="btn" id="animate">Animate ignite</button></div>
+          <div class="row">
+            <div class="lab"><span class="k">Glow</span><span class="val" id="glowVal">0.6</span></div>
+            <input type="range" id="glow" min="0" max="30" value="6" />
+          </div>
+          <div class="row">
+            <div class="lab"><span class="k">Streak</span><span class="val" id="streakVal">26</span></div>
+            <input type="range" id="streak" min="0" max="70" value="26" />
+          </div>
+          <div class="row">
+            <div class="lab"><span class="k">Speed</span><span class="val" id="animSpeedVal">1.0×</span></div>
+            <input type="range" id="animSpeed" min="3" max="40" value="10" />
+          </div>
+          <div class="row">
+            <div class="lab"><span class="k">Travel</span><span class="val" id="travelVal">1.0×</span></div>
+            <input type="range" id="travel" min="0" max="30" value="10" />
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="head"><span class="dots"></span><span class="title">Properties</span></div>
+        <div class="body">
+          <div class="row toggle-row" style="margin-top:10px">
+            <span class="k">Splat-like</span>
+            <label class="switch">
+              <input type="checkbox" id="splat" /><span class="track"></span>
+            </label>
+          </div>
+          <div class="row">
+            <div class="lab"><span class="k">Density</span><span class="val" id="densityVal">60%</span></div>
+            <input type="range" id="density" min="2" max="100" value="60" />
+          </div>
+          <div class="row">
+            <div class="lab"><span class="k">Render distance</span><span class="val" id="distVal">100%</span></div>
+            <input type="range" id="dist" min="5" max="100" value="100" />
+          </div>
+          <div class="row">
+            <div class="lab"><span class="k">Point size</span><span class="val" id="sizeVal">1.5&times;</span></div>
+            <input type="range" id="size" min="1" max="40" value="15" />
+          </div>
+          <div class="row">
+            <div class="lab"><span class="k">Fly speed</span><span class="val" id="speedVal">1.0&times;</span></div>
+            <input type="range" id="speed" min="1" max="60" value="10" />
+          </div>
+        </div>
+      </div>
+    </div>
+
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

@@ -54,6 +54,7 @@ const material = new THREE.ShaderMaterial({
     uOpacity: { value: 0.9 },
     uIntro: { value: 1.0 },  // 0..1 ignite-in progress (1 = fully shown)
     uStretch: { value: 26.0 }, // velocity -> screen streak length
+    uOffsetScale: { value: 1.0 }, // how far particles travel in
   },
   vertexShader: /* glsl */ `
     attribute vec3 aColor;
@@ -65,6 +66,7 @@ const material = new THREE.ShaderMaterial({
     uniform float uSplat;
     uniform float uIntro;
     uniform float uStretch;
+    uniform float uOffsetScale;
     varying vec3 vColor;
     varying float vIgnite;   // local 0..1 appearance progress
     varying vec2 vDir;       // screen-space streak direction
@@ -79,13 +81,14 @@ const material = new THREE.ShaderMaterial({
       float appear = smoothstep(0.0, 1.0, lt);
 
       // position streams in from its offset toward the final position
-      vec3 wpos = position + aOffset * (1.0 - appear);
+      vec3 off = aOffset * uOffsetScale;
+      vec3 wpos = position + off * (1.0 - appear);
       vec4 mv = modelViewMatrix * vec4(wpos, 1.0);
       vec4 clip = projectionMatrix * mv;
 
       // velocity peaks mid-transition (bump), zero at start/end
       float bump = appear * (1.0 - appear) * 4.0;
-      vec3 wvel = -aOffset * bump;
+      vec3 wvel = -off * bump;
       vec4 clip2 = projectionMatrix * modelViewMatrix * vec4(wpos + wvel, 1.0);
       vec2 sv = clip2.xy / clip2.w - clip.xy / clip.w;
       float slen = length(sv);
@@ -332,6 +335,10 @@ const ui = {
   source: document.getElementById("source"),
   open: document.getElementById("open"),
   fileInput: document.getElementById("fileInput"),
+  glow: document.getElementById("glow"),
+  streak: document.getElementById("streak"),
+  animSpeed: document.getElementById("animSpeed"),
+  travel: document.getElementById("travel"),
   splat: document.getElementById("splat"),
   density: document.getElementById("density"),
   dist: document.getElementById("dist"),
@@ -383,8 +390,35 @@ ui.size.addEventListener("input", syncSize);
 ui.speed.addEventListener("input", syncSpeed);
 document.getElementById("animate").addEventListener("click", playIntro);
 
+// --- animation tuning ---
+let INTRO_MS = 3400; // declared before sync init below uses it
+function syncGlow() {
+  const v = +ui.glow.value / 10;
+  document.getElementById("glowVal").textContent = v.toFixed(1);
+  bloom.strength = v;
+}
+function syncStreak() {
+  const v = +ui.streak.value;
+  document.getElementById("streakVal").textContent = v;
+  material.uniforms.uStretch.value = v;
+}
+function syncAnimSpeed() {
+  const mult = +ui.animSpeed.value / 10;
+  document.getElementById("animSpeedVal").textContent = mult.toFixed(1) + "×";
+  INTRO_MS = 3400 / mult; // higher speed -> shorter duration
+}
+function syncTravel() {
+  const v = +ui.travel.value / 10;
+  document.getElementById("travelVal").textContent = v.toFixed(1) + "×";
+  material.uniforms.uOffsetScale.value = v;
+}
+ui.glow.addEventListener("input", syncGlow);
+ui.streak.addEventListener("input", syncStreak);
+ui.animSpeed.addEventListener("input", syncAnimSpeed);
+ui.travel.addEventListener("input", syncTravel);
+syncGlow(); syncStreak(); syncAnimSpeed(); syncTravel(); // apply initial values
+
 // --- ignite/streak intro animation ---
-const INTRO_MS = 3400;
 let introStart = -1;
 function setStreakBlend(on) {
   if (on) {
